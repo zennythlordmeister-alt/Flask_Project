@@ -3,6 +3,7 @@ import hashlib
 import secrets
 import sqlite3
 import pandas as pd
+from datetime import datetime, timedelta
 
 salt = secrets.token_hex(16)
 usr_tbl = "users"
@@ -89,6 +90,11 @@ class SistemLogin:
 auth = SistemLogin()
 
 
+@app.route('/')
+def landing_page():
+    if 'user' not in session:
+        return render_template('index.html')
+
 @app.route('/login')
 def login_page():
     if 'user' in session:
@@ -103,7 +109,7 @@ def register_page():
     return render_template('register.html')
 
 
-@app.route('/')
+@app.route('/dashboard')
 def dashboard():
     if 'user' in session:
         return render_template('dashboard.html')
@@ -111,10 +117,10 @@ def dashboard():
         return redirect(url_for('login_page'))
 
 
-@app.route('/gudang')
+@app.route('/keranjang')
 def index():
     if 'user' in session:
-        return render_template('index.html')
+        return render_template('keranjang.html')
     else:
         return redirect(url_for('login_page'))
 
@@ -146,6 +152,7 @@ def api_login():
 
     if status_code == 200:
         session['user'] = username
+        return redirect(url_for('dashboard'))
 
     return jsonify(hasil), status_code
 
@@ -207,6 +214,8 @@ def tambah_produk():
     return jsonify({"status": 200, "pesan": pesan_sukses})
 
 
+waktu_sekarang = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
 @app.route('/api/beli', methods=['POST'])
 def beli_barang():
     data = request.get_json()
@@ -229,8 +238,9 @@ def beli_barang():
         stok_awal = int(brg_db['stok'])
 
         subtotal = harga_brg * jumlah_beli
+        gambar = brg_db['gambar']
 
-        baris_belanja = [id_brg, nama_brg, harga_brg, jumlah_beli, subtotal]
+        baris_belanja = [id_brg, nama_brg, harga_brg, jumlah_beli, subtotal,gambar]
         matriks_belanja.append(baris_belanja)
 
         mat1.append([stok_awal])
@@ -271,13 +281,14 @@ def beli_barang():
         nama_target = matriks_belanja[x][1]
         harga_target = matriks_belanja[x][2]
         jumlah_target = matriks_belanja[x][3]
+        gambar = matriks_belanja[x][5]
         sub_target = matriks_belanja[x][4]
         stok_baru = mat_sisa_stok[x][0]
 
         cursor.execute("UPDATE barang SET stok = ? WHERE id = ?", (stok_baru, id_target))
         cursor.execute(
-            "INSERT INTO penjualan (id_barang, nama_barang, harga_barang, jumlah_beli, subtotal) VALUES (?, ?, ?, ?, ?)",
-            (id_target, nama_target, harga_target, jumlah_target, sub_target)
+            "INSERT INTO penjualan (id_barang, nama_barang, harga_barang, jumlah_beli, subtotal, gambar_barang, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (id_target, nama_target, harga_target, jumlah_target, sub_target, gambar, waktu_sekarang)
         )
 
     connection.commit()
@@ -364,7 +375,113 @@ def export_excel():
         return send_file(nama_file, as_attachment=True)
     else:
         return redirect(url_for('login_page'))
+    
+# Dashboard
+    
+@app.route("/api/inf-dashboard")  # pastikan route-nya sesuai
+def informasi_dashboard():
+    if "user" not in session:
+        return redirect(url_for("login_page"))
 
+    # Query barang terlaris & total terjual
+    cursor.execute("""
+        SELECT
+            nama_barang,
+            MAX(gambar_barang) AS gambar_barang,
+            SUM(jumlah_beli) AS total_terjual
+        FROM penjualan
+        GROUP BY nama_barang
+        ORDER BY total_terjual DESC
+    """)
+    data_barang = cursor.fetchall()
+
+    # Query total pendapatan
+    query_pendapatan = connection.cursor()
+    row_pendapatan = query_pendapatan.execute(
+        "SELECT COALESCE(SUM(subtotal), 0) AS pendapatan FROM penjualan"
+    ).fetchone()
+    
+
+    total_pendapatan = (
+        row_pendapatan["pendapatan"]
+        if hasattr(row_pendapatan, "keys")
+        else (row_pendapatan[0] if row_pendapatan and row_pendapatan[0] is not None else 0)
+    )
+
+    user_name = session["user"]
+
+    if data_barang:
+        top_item = data_barang[0]
+        nama_barang_terlaris = str(top_item["nama_barang"] if hasattr(top_item, "keys") else top_item[0])
+        url_barang = str(top_item["gambar_barang"] if hasattr(top_item, "keys") else top_item[1] or "")
+        jumlah_terjual_terlaris = int(top_item["total_terjual"] if hasattr(top_item, "keys") else top_item[2] or 0)
+        total_terjual = sum(
+            int(row["total_terjual"] if hasattr(row, "keys") else row[2] or 0)
+            for row in data_barang
+        )
+    else:
+        nama_barang_terlaris = "Nama Barang"
+        url_barang = ""
+        jumlah_terjual_terlaris = 0
+        total_terjual = 0
+
+    return jsonify({
+        "nama_barang_terlaris": nama_barang_terlaris,
+        "jumlah_terjual_terlaris": jumlah_terjual_terlaris,
+        "total_terjual": total_terjual,
+        "total_pendapatan": total_pendapatan,
+        "url_barang": url_barang,
+        "user_name": user_name,
+    })
+    
+from datetime import datetime, timedelta
+from flask import jsonify, redirect, session, url_for
+
+
+@app.route("/api/chart")
+def api_chart():
+    # 1. Cek apakah user sudah login di session
+    if "user" not in session:
+        return redirect(url_for("login_page"))
+
+    # 2. Tentukan rentang 14 hari (H-13 sampai hari ini)
+    sekarang = datetime.now().date()
+    start_date = sekarang - timedelta(days=6)
+    start_str = f"{start_date.isoformat()} 00:00:00"
+
+    # 3. Query total subtotal per hari mulai dari awal start_date
+    query = """
+        SELECT
+            DATE(created_at) AS tanggal,
+            COALESCE(SUM(jumlah_beli), 0) AS total_penjualan
+        FROM penjualan
+        WHERE created_at >= ?
+        GROUP BY DATE(created_at)
+        ORDER BY tanggal ASC
+    """
+
+    cursor = connection.cursor()
+    rows = cursor.execute(query, (start_str,)).fetchall()
+
+    # 4. Ubah hasil query menjadi dictionary {tanggal: total_penjualan}
+    sales_by_date = {
+        row["tanggal"]: int(row["total_penjualan"])
+        for row in rows
+    }
+
+    # 5. Susun 14 tanggal berurutan; isi 0.0 jika tidak ada transaksi di hari itu
+    labels = []
+    dataset = []
+    for i in range(7):
+        current_day = (start_date + timedelta(days=i)).isoformat()
+        labels.append(current_day)
+        dataset.append(sales_by_date.get(current_day, 0))
+
+    # 6. Kirimkan sebagai JSON untuk dikonsumsi JavaScript
+    return jsonify({
+        "labels": labels,
+        "dataset": dataset,
+    })
 
 if __name__ == '__main__':
     app.run(debug=True, port=5002)

@@ -1,21 +1,194 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="id">
-<head>
-    <meta charset="UTF-8">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <head>
+    <meta charset="UTF-8" />
+    <link
+      rel="stylesheet"
+      href="{{ url_for('static', filename='style.css') }}"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.css"
+      integrity="sha512-x9WwyMYBnlXMNQ6kQ/Lyzu1NqIhLQKL5Oq6xByfXuRj7s9CskyCbLv/1IjqzJmXwFXWr0ov6jBV7Qbc0hh9nHg=="
+      crossorigin="anonymous"
+      referrerpolicy="no-referrer"
+    />
     <title>Sidebar POS</title>
-</head>
-<body class="bg-slate-100 flex min-h-screen font-mono">
-
+    <style>
+      .scale_transition {
+        transform: scale(1);
+        transition: all 0.3s;
+      }
+      .scale_transition:hover {
+        transform: scale(1.1);
+        border: 1px solid black;
+      }
+      img {
+        border: none;
+      }
+    </style>
+  </head>
+  <body class="bg-slate-100 flex min-h-screen font-mono">
     {% include 'sidebar.html' %}
 
     <!-- Area Konten Utama -->
     <main class="flex-1 p-8">
-        <h2 class="text-2xl font-semibold text-slate-800">Halaman Kasir / POS</h2>
-        <p class="text-slate-500 mt-1">Konten utama aplikasi akan tampil di sebelah kanan ini.</p>
-    </main>
+      <h2 class="text-2xl font-semibold text-slate-800">Dashboard</h2>
+      <p class="text-slate-500 mt-1">
+        Selamat Datang
+        <span id="user_name" class="font-bold uppercase text-black">user</span>
+        <i class="fa-solid fa-hands text-yellow-500 text-2xl"></i>
+      </p>
 
-</body>
+      <section class="mt-10">
+        <div class="grid grid-cols-1 gap-6 md:grid-cols-3">
+          <div
+            class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm flex items-center scale_transition"
+          >
+            <div class="">
+              <i class="fa-solid fa-wallet"></i>
+              <span class="text-sm font-medium text-gray-500">Pendapatan</span>
+              <h2 class="mt-2 text-2xl font-bold text-gray-800">
+                <span id="inf-pendapatan" class="text-green-700">0</span>
+              </h2>
+            </div>
+          </div>
+          <div
+            class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm flex items-center scale_transition"
+          >
+            <div>
+              <i class="fa-solid fa-tag"></i>
+              <span class="text-sm font-medium text-gray-500"
+                >Barang Terjual</span
+              >
+              <h2 class="mt-2 text-2xl font-bold text-gray-800">
+                <span id="inf-barang-terjual">0</span> Terjual
+              </h2>
+            </div>
+          </div>
+          <div
+            class="group scale_transition rounded-xl border border-gray-200 bg-white p-5 shadow-sm row-span-3"
+          >
+            <span class="mb-3 block text-sm font-medium text-gray-400">
+              <i class="fa-solid fa-star text-black text-xl"></i> Barang
+              Terlaris
+            </span>
+
+            <div class="flex flex-col text-center items-center gap-4">
+              <img
+                id="img-barang-terlaris"
+                src="https://media.istockphoto.com/id/1488911915/vector/1310-i010-005-p-m002-c20-doodle-diagrams.jpg?s=612x612&w=0&k=20&c=pwvYI52bHC5fbHI8jUEKibC7XuU15HuQUuJszszf_x4="
+                alt="gambar-barang"
+                class="h-35 w-full shrink-0 rounded-lg border-l-0 border-blue-600 object-cover"
+              />
+
+              <div
+                class="min-w-0 flex-1 group-hover:bg-gray-200 p-2 rounded-xl transition-all"
+              >
+                <h2
+                  id="inf-barang-terlaris"
+                  class="truncate text-base font-bold text-gray-800"
+                >
+                  Nama Barang
+                </h2>
+                <p class="mt-1 text-xs font-medium text-gray-500">
+                  Terjual
+                  <span id="inf-jumlah-terlaris"> 0 </span>
+                </p>
+              </div>
+            </div>
+          </div>
+          <div class="w-full col-span-2">
+            <canvas id="myChart"></canvas>
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
+  <script>
+    Chart.defaults.font.family = "monospace";
+    fetch("/api/inf-dashboard")
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error("Gagal mengambil data laporan");
+        }
+        return response.json();
+      })
+      .then((data) => {
+        const formatRupiah = (angka) =>
+          "Rp " + Number(angka || 0).toLocaleString("id-ID");
+
+        document.getElementById("inf-pendapatan").innerText = formatRupiah(
+          data.total_pendapatan,
+        );
+        document.getElementById("inf-barang-terjual").innerText =
+          data.total_terjual ?? 0;
+        document.getElementById("inf-barang-terlaris").innerText =
+          data.nama_barang_terlaris;
+        document.getElementById("inf-jumlah-terlaris").innerText =
+          data.jumlah_terjual_terlaris;
+        document.getElementById("user_name").innerText = data.user_name;
+        document.getElementById("img-barang-terlaris").src = data.url_barang;
+      })
+      .catch((error) => {
+        console.error("Error fetch /api/laporan:", error);
+      });
+
+    const ctx = document.getElementById("myChart");
+    const indexDataset = 0; // pilih index dataset yang diinginkan (misalnya 0)
+
+    const formatKeHari = (dateString) => {
+      const [tahun, bulan, tanggal] = dateString.split("-").map(Number);
+      const dateObj = new Date(tahun, bulan - 1, tanggal);
+      return dateObj.toLocaleDateString("id-ID", { weekday: "long" });
+    };
+
+    fetch("/api/chart")
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error("Gagal Fetch");
+        }
+        return response.json();
+      })
+      .then((data) => {
+        console.log("data :", data);
+        // Ubah array tanggal menjadi array nama hari menggunakan .map()
+        const labelHari = data.labels.map((tanggal) => formatKeHari(tanggal));
+
+        new Chart(ctx, {
+          type: "doughnut",
+          data: {
+            labels: labelHari, // ["Selasa", "Rabu", ..., "Senin"]
+            datasets: [
+              {
+                label: "Banyak Penjualan",
+                data: data.dataset,
+                borderWidth: 1,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+              y: {
+                beginAtZero: true,
+                ticks: {
+                  stepSize: 1,
+                  precision: 0,
+                },
+              },
+            },
+          },
+        });
+      })
+      .catch((error) => {
+        console.error("Gagal mengambil data:", error);
+      });
+
+    // chart
+  </script>
 </html>
